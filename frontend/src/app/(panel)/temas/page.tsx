@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import {
-  alternarTema, crearTema, editarTema, listarTemas, type Tema,
+  alternarTema, crearTema, editarTema, listarTemas, moverTema, type Tema,
 } from "@/lib/api";
 
 import { SIN_UNIDAD, UNIDADES, type Unidad } from "@/lib/unidades";
@@ -124,6 +124,7 @@ function FilaTema({
   eNombre, eEmoji, eDesc, eUnidad, ePrereq,
   setENombre, setEEmoji, setEDesc, setEUnidad, setEPrereq,
   abrirEdicion, cancelar, guardar, alternar, nombreDe,
+  primero, ultimo, mover,
 }: {
   t: Tema; todos: Tema[]; editando: string | null; ocupado: string | null; color: string;
   eNombre: string; eEmoji: string; eDesc: string; eUnidad: number | null; ePrereq: string[];
@@ -133,6 +134,8 @@ function FilaTema({
   abrirEdicion: (t: Tema) => void; cancelar: () => void;
   guardar: (t: Tema) => void; alternar: (t: Tema) => void;
   nombreDe: (id: string) => string;
+  primero: boolean; ultimo: boolean;
+  mover: (t: Tema, direccion: "arriba" | "abajo") => void;
 }) {
   if (editando === t.id) {
     return (
@@ -222,6 +225,25 @@ function FilaTema({
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-1 pl-8 sm:justify-end sm:pl-0">
+        <div className="mr-1 flex items-center">
+          {([["arriba", "M18 15l-6-6-6 6", primero],
+             ["abajo", "M6 9l6 6 6-6", ultimo]] as const).map(([dir, d, fin]) => (
+            <button
+              key={dir}
+              disabled={fin || ocupado === t.id}
+              onClick={() => mover(t, dir)}
+              title={dir === "arriba" ? "Subir" : "Bajar"}
+              className="rounded-md p-1.5 text-[#a5a2b8] transition hover:bg-[#1a1830]/5 hover:text-[#1a1830] disabled:pointer-events-none disabled:opacity-20"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none"
+                   stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+                   strokeLinejoin="round" aria-hidden>
+                <path d={d} />
+              </svg>
+            </button>
+          ))}
+        </div>
+
         <Link
           href={`/temas/${t.id}`}
           className="rounded-md px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#6b6788] transition hover:bg-[#1a1830]/5 hover:text-[#1a1830]"
@@ -304,10 +326,11 @@ export default function PaginaTemas() {
 
   const validas = UNIDADES.map((u) => u.numero);
   const porUnidad = (u: Unidad) =>
-    u.numero === 0
+    (u.numero === 0
       ? temas.filter((t) => t.unidad === null || !validas.includes(t.unidad))
-      : temas.filter((t) => t.unidad === u.numero);
-
+      : temas.filter((t) => t.unidad === u.numero)
+    ).sort((a, b) => a.orden - b.orden);
+  
   const nombreDe = (id: string) => temas.find((t) => t.id === id)?.nombre ?? id;
 
   function reemplazar(t: Tema) {
@@ -457,7 +480,7 @@ export default function PaginaTemas() {
 
               {listaAbierta.length > 0 ? (
                 <ul className="divide-y divide-[#1a1830]/[0.07]">
-                  {listaAbierta.map((t) => (
+                  {listaAbierta.map((t, i) => (
                     <FilaTema
                       key={t.id} t={t} todos={temas} color={abierta.color}
                       editando={editando} ocupado={ocupado}
@@ -468,6 +491,9 @@ export default function PaginaTemas() {
                       abrirEdicion={abrirEdicion} cancelar={() => setEditando(null)}
                       guardar={guardar} nombreDe={nombreDe}
                       alternar={(x) => accion(x.id, () => alternarTema(x.id), reemplazar)}
+                      primero={i === 0} ultimo={i === listaAbierta.length - 1}
+                      mover={(x, d) => accion(x.id, () => moverTema(x.id, d),
+                      (rs) => rs.forEach(reemplazar))}
                     />
                   ))}
                 </ul>

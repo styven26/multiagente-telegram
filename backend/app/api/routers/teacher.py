@@ -70,6 +70,19 @@ async def alternar_tema(topic_id: str,
     except LookupError:
         raise HTTPException(status_code=404, detail="Tema no encontrado")
 
+
+@router.post("/topics/{topic_id}/move/{direccion}", response_model=list[TopicOut])
+async def mover_tema(topic_id: str, direccion: str,
+                     docente: Teacher = Depends(docente_actual),
+                     s: AsyncSession = Depends(get_session)):
+    try:
+        return await topic_service.mover(s, topic_id, direccion, docente.id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Tema no encontrado")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.get("/topics/{topic_id}/capsules", response_model=list[CapsuleOut])
 async def listar_capsulas(topic_id: str,
                           docente: Teacher = Depends(docente_actual),

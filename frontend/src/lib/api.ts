@@ -165,6 +165,14 @@ export async function alternarTema(id: string) {
   return pedir<Tema>(`/api/teacher/topics/${id}/toggle`, { method: "POST" });
 }
 
+/** Devuelve los dos temas que intercambiaron posición, o uno solo si ya
+ *  estaba en el extremo. */
+export async function moverTema(id: string, direccion: "arriba" | "abajo") {
+  return pedir<Tema[]>(`/api/teacher/topics/${id}/move/${direccion}`, {
+    method: "POST",
+  });
+}
+
 export interface Capsula {
   id: string;
   topic_id: string;

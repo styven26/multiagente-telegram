@@ -121,3 +121,48 @@ async def alternar_visibilidad(session: AsyncSession, topic_id: str,
     await session.commit()
     await session.refresh(tema)
     return tema
+
+async def mover(session: AsyncSession, topic_id: str, direccion: str,
+                actor_id: int | None) -> list[Topic]:
+    """Intercambia el orden con el tema vecino dentro de la misma unidad.
+
+    Se intercambia en vez de renumerar toda la secuencia porque los valores de
+    `orden` no son correlativos: se asignan al crear y quedan con huecos. Un
+    intercambio funciona igual con 1, 5, 6, 7 que con 1, 2, 3, 4.
+    """
+    if direccion not in ("arriba", "abajo"):
+        raise ValueError("La direccion debe ser 'arriba' o 'abajo'")
+
+    tema = await session.get(Topic, topic_id)
+    if tema is None:
+        raise LookupError(topic_id)
+
+    # Los temas sin unidad forman su propio grupo: moverlos fuera de el seria
+    # cambiarles la unidad, que es otra operacion distinta.
+    hermanos = select(Topic).where(
+        Topic.unidad.is_(None) if tema.unidad is None
+        else Topic.unidad == tema.unidad
+    )
+
+    if direccion == "arriba":
+        vecino = await session.scalar(
+            hermanos.where(Topic.orden < tema.orden)
+            .order_by(Topic.orden.desc()).limit(1))
+    else:
+        vecino = await session.scalar(
+            hermanos.where(Topic.orden > tema.orden)
+            .order_by(Topic.orden).limit(1))
+
+    # Ya esta en el extremo: no es un error, simplemente no hay nada que mover.
+    if vecino is None:
+        return [tema]
+
+    tema.orden, vecino.orden = vecino.orden, tema.orden
+    session.add(Event(ciclo=1, tipo="admin_tema_reordenado",
+                      payload={"topic_id": topic_id, "direccion": direccion,
+                               "intercambiado_con": vecino.id,
+                               "actor": actor_id}))
+    await session.commit()
+    await session.refresh(tema)
+    await session.refresh(vecino)
+    return [tema, vecino]
