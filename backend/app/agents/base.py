@@ -13,7 +13,7 @@ from aiogram.types import (
 from sqlalchemy import func, select
 
 from app.config import settings
-from app.db.models import AgentInteraction, Student, StudySession
+from app.db.models import AgentInteraction, Event, Student, StudySession
 
 logger = logging.getLogger(__name__)
 
@@ -58,25 +58,43 @@ async def traza(s, agente: str, accion: str, *, student_id: int | None = None,
         ))
 
 
-async def encuesta_disponible(s, student_id: int) -> bool:
-    """El botón de la encuesta aparece solo tras superar el umbral de cápsulas.
-
-    Antes de eso el estudiante no tiene base para opinar y el botón únicamente
-    ocuparía sitio. Se cuentan cápsulas distintas: repetir la misma no acerca
-    el umbral.
-    """
-    if not settings.ENCUESTA_URL:
-        return False
-    completadas = await s.scalar(
+async def capsulas_completadas(s, student_id: int) -> int:
+    """Cápsulas distintas terminadas. Repetir la misma no suma."""
+    return await s.scalar(
         select(func.count(func.distinct(StudySession.capsule_id)))
         .where(StudySession.student_id == student_id,
                StudySession.completada.is_(True))
     ) or 0
-    return completadas >= settings.ENCUESTA_MIN_CAPSULAS
+
+
+async def encuesta_respondida(s, student_id: int) -> bool:
+    """El estudiante declaró que ya contestó el formulario.
+
+    Forms es externo y no notifica al bot, así que la única marca posible es
+    la que deja el propio estudiante con el botón del mensaje.
+    """
+    return bool(await s.scalar(
+        select(func.count(Event.id)).where(
+            Event.student_id == student_id,
+            Event.tipo == "encuesta_respondida",
+        )
+    ))
+
+
+async def encuesta_disponible(s, student_id: int) -> bool:
+    """Si el botón de la encuesta debe estar en el teclado fijo.
+
+    Se muestra desde el principio para que el estudiante sepa que existe y
+    cuánto le falta: el umbral se comprueba al pulsarlo, no aquí. Solo
+    desaparece cuando declara que ya la respondió.
+    """
+    if not settings.ENCUESTA_URL:
+        return False
+    return not await encuesta_respondida(s, student_id)
 
 
 def mensaje_encuesta(codigo: str | None) -> tuple[str, InlineKeyboardMarkup]:
-    """Texto y botón de acceso a la encuesta.
+    """Texto y botones de acceso a la encuesta.
 
     Un botón del teclado fijo no puede abrir un enlace, así que la encuesta se
     entrega siempre dentro de un mensaje. El código va en <code> porque
@@ -84,12 +102,15 @@ def mensaje_encuesta(codigo: str | None) -> tuple[str, InlineKeyboardMarkup]:
     """
     teclado = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📝 Abrir la encuesta",
-                              url=settings.ENCUESTA_URL)]
+                              url=settings.ENCUESTA_URL)],
+        [InlineKeyboardButton(text="✅ Ya la respondí",
+                              callback_data="m:encuesta_ok")],
     ])
     texto = ("📝 <b>Encuesta de usabilidad</b>\n\n"
              "Tu código es:\n"
              f"<code>{escape(codigo or '')}</code>\n\n"
-             "<i>Tócalo para copiarlo, te lo piden en la primera pregunta.</i>")
+             "<i>Tócalo para copiarlo, te lo piden en la primera pregunta.</i>\n\n"
+             "Cuando termines, pulsa ✅ Ya la respondí y no te la vuelvo a pedir.")
     return texto, teclado
 
 

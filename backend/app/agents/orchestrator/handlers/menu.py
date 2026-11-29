@@ -20,7 +20,7 @@ from app.config import settings
 from app.agents.base import (
     estudiante_por_telegram as _estudiante, limpiar_seccion,
     recordar_seccion, teclado_principal, traza, limpiar_estado, enviar_menu_fijo,
-    encuesta_disponible, mensaje_encuesta,
+    encuesta_disponible, mensaje_encuesta, encuesta_respondida, capsulas_completadas,
 )
 from app.db.base import SessionLocal
 from app.db.models import Capsule, Event, Question, StudySession, Topic
@@ -239,25 +239,73 @@ async def btn_estudiar(message: Message, state: FSMContext):
 
 
 @router.message(F.text.startswith("📝 Encuesta"))
-async def btn_encuesta(message: Message):
+async def btn_encuesta(message: Message, state: FSMContext):
     """Acceso permanente a la encuesta desde el menú fijo.
 
-    Se vuelve a comprobar el umbral: un estudiante puede tener el teclado viejo
-    en pantalla y pulsar el botón cuando ya no le corresponde.
+    Se comporta como una sección más: al entrar retira la pantalla anterior,
+    así pulsar el botón dos veces no deja dos mensajes idénticos apilados con
+    sus botones todavía activos.
     """
     async with SessionLocal() as s:
         est = await _estudiante(s, message.from_user.id)
         if est is None:
             return
-        if not await encuesta_disponible(s, est.id):
-            await message.answer(
-                f"La encuesta se habilita al completar "
-                f"{settings.ENCUESTA_MIN_CAPSULAS} cápsulas.")
-            return
-        codigo = est.codigo_anonimo
 
-    texto, teclado = mensaje_encuesta(codigo)
-    await message.answer(texto, reply_markup=teclado)
+        respondida = await encuesta_respondida(s, est.id)
+        hechas = await capsulas_completadas(s, est.id)
+        codigo = est.codigo_anonimo
+        teclado_fijo = await teclado_principal(s, est.id) if respondida else None
+
+    await limpiar_seccion(message, state)
+
+    if respondida:
+        # El teclado fijo viaja con este mensaje, así que no se registra como
+        # sección: borrarlo después se llevaría el menú por delante.
+        await enviar_menu_fijo(
+            message,
+            "✅ Ya respondiste la encuesta.\n\n¡Muchas gracias por tu ayuda!",
+            teclado_fijo, state)
+        return
+
+    faltan = settings.ENCUESTA_MIN_CAPSULAS - hechas
+    if faltan > 0:
+        enviado = await message.answer(
+            f"Llevas <b>{hechas}</b> de {settings.ENCUESTA_MIN_CAPSULAS} cápsulas "
+            f"completadas. Te {'falta' if faltan == 1 else 'faltan'} "
+            f"<b>{faltan}</b> para poder responder la encuesta.\n\n"
+            "Pulsa 📚 Estudiar para continuar.")
+    else:
+        texto, teclado = mensaje_encuesta(codigo)
+        enviado = await message.answer(texto, reply_markup=teclado)
+
+    await recordar_seccion(enviado, state)
+
+
+@router.callback_query(F.data == "m:encuesta_ok")
+async def cb_encuesta_ok(call: CallbackQuery, state: FSMContext):
+    """Marca la encuesta como respondida y retira el botón del teclado fijo."""
+    async with SessionLocal() as s:
+        est = await _estudiante(s, call.from_user.id)
+        if est is None:
+            await call.answer()
+            return
+        if not await encuesta_respondida(s, est.id):
+            s.add(Event(student_id=est.id, ciclo=1,
+                        tipo="encuesta_respondida", payload={}))
+            await s.commit()
+        teclado_fijo = await teclado_principal(s, est.id)
+
+    try:
+        await call.message.edit_text(
+            "✅ <b>Encuesta registrada</b>\n\n"
+            "Muchas gracias por tu tiempo. Tus respuestas ayudan a mejorar "
+            "el tutor.")
+    except Exception:                                # noqa: BLE001
+        pass
+
+    await enviar_menu_fijo(call.message, "Tu menú está actualizado 👇",
+                           teclado_fijo, state)
+    await call.answer()
 
 
 @router.callback_query(F.data == "m:salir_capsula")
