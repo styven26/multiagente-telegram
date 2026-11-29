@@ -25,7 +25,7 @@ from sqlalchemy import Integer, func, select
 from app.agents.base import estudiante_por_telegram as _estudiante, teclado_principal, traza, limpiar_estado
 from app.agents.spaced_repetition import sm2 as sr_service
 from app.agents.student_model.inferencia import motor as motor_kt
-from app.core.config import settings
+from app.config import settings
 from app.db.base import SessionLocal
 from app.db.models import (
     Event, Mastery, ModelPrediction, Question, Response, Student, StudySession,
