@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     # --- Telegram ---
     TELEGRAM_BOT_TOKEN: str
 
+    # --- Encuesta ---
+    ENCUESTA_URL: str = ""
+    ENCUESTA_MIN_CAPSULAS: int = 3
+
     # --- Base de datos ---
     DATABASE_URL: str
 

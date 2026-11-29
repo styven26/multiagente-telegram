@@ -25,6 +25,7 @@ from sqlalchemy import Integer, func, select
 from app.agents.base import estudiante_por_telegram as _estudiante, teclado_principal, traza, limpiar_estado
 from app.agents.spaced_repetition import sm2 as sr_service
 from app.agents.student_model.inferencia import motor as motor_kt
+from app.core.config import settings
 from app.db.base import SessionLocal
 from app.db.models import (
     Event, Mastery, ModelPrediction, Question, Response, Student, StudySession,
@@ -389,6 +390,65 @@ async def cb_salir_si(call: CallbackQuery, state: FSMContext):
     await call.answer()
 
 
+async def _ofrecer_encuesta(call: CallbackQuery, student_id: int,
+                            session_id: int | None) -> None:
+    """Invita a la encuesta de usabilidad, una sola vez, al llegar al umbral.
+
+    El código va en un bloque <code> porque Telegram lo hace copiable al
+    tocarlo: el formulario lo pide en la primera pregunta y sin esto el
+    estudiante tendría que ir a buscarlo a su perfil.
+    """
+    if not settings.ENCUESTA_URL:
+        return
+
+    async with SessionLocal() as s:
+        # Una sola invitación por estudiante: el Event es la marca.
+        ya_ofrecida = await s.scalar(
+            select(func.count(Event.id)).where(
+                Event.student_id == student_id,
+                Event.tipo == "encuesta_ofrecida",
+            )
+        )
+        if ya_ofrecida:
+            return
+
+        # Cápsulas distintas, no sesiones: repetir la misma no acerca el umbral.
+        completadas = await s.scalar(
+            select(func.count(func.distinct(StudySession.capsule_id)))
+            .where(StudySession.student_id == student_id,
+                   StudySession.completada.is_(True))
+        ) or 0
+        if completadas < settings.ENCUESTA_MIN_CAPSULAS:
+            return
+
+        est = await s.get(Student, student_id)
+        if est is None:
+            return
+        codigo = est.codigo
+
+    teclado = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📝 Abrir la encuesta",
+                              url=settings.ENCUESTA_URL)]
+    ])
+    await call.message.answer(
+        "🎓 <b>Ayúdanos a mejorar</b>\n\n"
+        f"Ya completaste <b>{completadas} cápsulas</b>. ¿Nos regalas cinco "
+        "minutos para una encuesta corta? Tus respuestas son anónimas y "
+        "sirven para mejorar el tutor.\n\n"
+        "La primera pregunta te pide tu código. Es este:\n"
+        f"<code>{escape(codigo or '')}</code>\n\n"
+        "<i>Tócalo para copiarlo.</i>",
+        reply_markup=teclado)
+    
+    # El Event se registra DESPUÉS del envío: si Telegram falla, la invitación
+    # no queda marcada como entregada y volverá a ofrecerse.
+    async with SessionLocal() as s:
+        s.add(Event(student_id=student_id, session_id=session_id, ciclo=1,
+                    tipo="encuesta_ofrecida",
+                    payload={"capsulas_completadas": completadas}))
+        await s.commit()
+
+
 async def _cerrar_quiz(call: CallbackQuery, state: FSMContext, previo: str):
     datos = await state.get_data()
     total, aciertos = len(datos["ids"]), datos["aciertos"]
@@ -472,6 +532,8 @@ async def _cerrar_quiz(call: CallbackQuery, state: FSMContext, previo: str):
         logger.debug("No se pudo borrar la última pregunta", exc_info=True)
 
     await call.message.answer(resumen, reply_markup=teclado)
+
+    await _ofrecer_encuesta(call, est_id, datos.get("session_id"))
 
 
 @router.message(F.text)
