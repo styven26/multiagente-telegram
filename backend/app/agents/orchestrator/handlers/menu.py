@@ -271,8 +271,11 @@ async def btn_encuesta(message: Message, state: FSMContext):
     if faltan > 0:
         enviado = await message.answer(
             f"Llevas <b>{hechas}</b> de {settings.ENCUESTA_MIN_CAPSULAS} cápsulas "
-            f"completadas. Te {'falta' if faltan == 1 else 'faltan'} "
-            f"<b>{faltan}</b> para poder responder la encuesta.\n\n"
+            f"<b>distintas</b> completadas. Te "
+            f"{'falta' if faltan == 1 else 'faltan'} <b>{faltan}</b> para poder "
+            "responder la encuesta.\n\n"
+            "<i>Repetir una cápsula que ya hiciste no suma, y hay que terminar "
+            "el quiz entero.</i>\n\n"
             "Pulsa 📚 Estudiar para continuar.")
     else:
         texto, teclado = mensaje_encuesta(codigo)
