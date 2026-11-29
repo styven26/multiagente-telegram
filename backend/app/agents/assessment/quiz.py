@@ -424,7 +424,7 @@ async def _ofrecer_encuesta(call: CallbackQuery, student_id: int,
         est = await s.get(Student, student_id)
         if est is None:
             return
-        codigo = est.codigo
+        codigo = est.codigo_anonimo
 
     teclado = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📝 Abrir la encuesta",

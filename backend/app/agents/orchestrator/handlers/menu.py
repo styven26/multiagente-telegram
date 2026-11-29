@@ -254,7 +254,7 @@ async def btn_encuesta(message: Message):
                 f"La encuesta se habilita al completar "
                 f"{settings.ENCUESTA_MIN_CAPSULAS} cápsulas.")
             return
-        codigo = est.codigo
+        codigo = est.codigo_anonimo
 
     texto, teclado = mensaje_encuesta(codigo)
     await message.answer(texto, reply_markup=teclado)
