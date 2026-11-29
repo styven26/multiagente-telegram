@@ -15,10 +15,12 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import ( CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardRemove, )
 from sqlalchemy import func, select
+from app.config import settings
 
 from app.agents.base import (
     estudiante_por_telegram as _estudiante, limpiar_seccion,
     recordar_seccion, teclado_principal, traza, limpiar_estado, enviar_menu_fijo,
+    encuesta_disponible, mensaje_encuesta,
 )
 from app.db.base import SessionLocal
 from app.db.models import Capsule, Event, Question, StudySession, Topic
@@ -234,6 +236,28 @@ async def btn_estudiar(message: Message, state: FSMContext):
     etiqueta del botón como si el estudiante la hubiera escrito."""
     await limpiar_seccion(message, state)
     await cmd_menu(message, state)
+
+
+@router.message(F.text.startswith("📝 Encuesta"))
+async def btn_encuesta(message: Message):
+    """Acceso permanente a la encuesta desde el menú fijo.
+
+    Se vuelve a comprobar el umbral: un estudiante puede tener el teclado viejo
+    en pantalla y pulsar el botón cuando ya no le corresponde.
+    """
+    async with SessionLocal() as s:
+        est = await _estudiante(s, message.from_user.id)
+        if est is None:
+            return
+        if not await encuesta_disponible(s, est.id):
+            await message.answer(
+                f"La encuesta se habilita al completar "
+                f"{settings.ENCUESTA_MIN_CAPSULAS} cápsulas.")
+            return
+        codigo = est.codigo
+
+    texto, teclado = mensaje_encuesta(codigo)
+    await message.answer(texto, reply_markup=teclado)
 
 
 @router.callback_query(F.data == "m:salir_capsula")

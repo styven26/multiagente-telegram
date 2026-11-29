@@ -3,11 +3,17 @@
 import logging
 import time
 from contextlib import asynccontextmanager
-from aiogram.types import InlineKeyboardButton, KeyboardButton, ReplyKeyboardMarkup
-from sqlalchemy import select
-from aiogram.fsm.context import FSMContext
+from html import escape
 
-from app.db.models import AgentInteraction, Student
+from aiogram.fsm.context import FSMContext
+from aiogram.types import (
+    InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
+    ReplyKeyboardMarkup,
+)
+from sqlalchemy import func, select
+
+from app.config import settings
+from app.db.models import AgentInteraction, Student, StudySession
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +58,41 @@ async def traza(s, agente: str, accion: str, *, student_id: int | None = None,
         ))
 
 
+async def encuesta_disponible(s, student_id: int) -> bool:
+    """El botón de la encuesta aparece solo tras superar el umbral de cápsulas.
+
+    Antes de eso el estudiante no tiene base para opinar y el botón únicamente
+    ocuparía sitio. Se cuentan cápsulas distintas: repetir la misma no acerca
+    el umbral.
+    """
+    if not settings.ENCUESTA_URL:
+        return False
+    completadas = await s.scalar(
+        select(func.count(func.distinct(StudySession.capsule_id)))
+        .where(StudySession.student_id == student_id,
+               StudySession.completada.is_(True))
+    ) or 0
+    return completadas >= settings.ENCUESTA_MIN_CAPSULAS
+
+
+def mensaje_encuesta(codigo: str | None) -> tuple[str, InlineKeyboardMarkup]:
+    """Texto y botón de acceso a la encuesta.
+
+    Un botón del teclado fijo no puede abrir un enlace, así que la encuesta se
+    entrega siempre dentro de un mensaje. El código va en <code> porque
+    Telegram lo hace copiable al tocarlo.
+    """
+    teclado = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📝 Abrir la encuesta",
+                              url=settings.ENCUESTA_URL)]
+    ])
+    texto = ("📝 <b>Encuesta de usabilidad</b>\n\n"
+             "Tu código es:\n"
+             f"<code>{escape(codigo or '')}</code>\n\n"
+             "<i>Tócalo para copiarlo, te lo piden en la primera pregunta.</i>")
+    return texto, teclado
+
+
 async def teclado_principal(s, student_id: int) -> ReplyKeyboardMarkup:
     """Menú fijo inferior. El número de repasos se calcula al enviarlo, así que
     hay que reenviar el teclado cuando esa cifra cambia — al cerrar un quiz."""
@@ -59,9 +100,13 @@ async def teclado_principal(s, student_id: int) -> ReplyKeyboardMarkup:
 
     n = await contar_pendientes(s, student_id)
 
+    primera = [KeyboardButton(text="🏠 Inicio")]
+    if await encuesta_disponible(s, student_id):
+        primera.append(KeyboardButton(text="📝 Encuesta"))
+
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="🏠 Inicio")],
+            primera,
             [KeyboardButton(text="📚 Estudiar"),
              KeyboardButton(text=f"🔁 Repasos ({n})")],
             [KeyboardButton(text="👤 Perfil"),
